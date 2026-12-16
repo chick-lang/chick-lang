@@ -1,4 +1,5 @@
 mod ast;
+mod hir;
 mod parser;
 mod semantic_analyzer;
 mod token;

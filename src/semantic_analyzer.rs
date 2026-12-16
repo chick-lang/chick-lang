@@ -1,4 +1,4 @@
-use crate::ast::*;
+use crate::{ast, hir};
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -144,7 +144,7 @@ impl TypeTable {
     }
 }
 
-pub fn program_analyzer(program_val: Program) {
+pub fn program_analyzer(program_val: ast::Program) {
     let mut type_manager = TypeTable::new();
     let mut variables: HashMap<String, usize> = HashMap::new();
     for line in program_val {
@@ -152,13 +152,13 @@ pub fn program_analyzer(program_val: Program) {
     }
 }
 pub fn stmt_analyzer(
-    statement: Stmt,
+    statement: ast::Stmt,
     type_manager: &mut TypeTable,
     variables: &mut HashMap<String, usize>,
     loop_depth: usize,
 ) {
     match statement {
-        Stmt::Assign {
+        ast::Stmt::Assign {
             target,
             op: _,
             value,
@@ -171,20 +171,20 @@ pub fn stmt_analyzer(
                 .unify(target_id, value_id)
                 .expect("Type mismatch in assignment");
         }
-        Stmt::Break => {
+        ast::Stmt::Break => {
             if loop_depth == 0 {
                 panic!("`break` cannot be used outside of a loop");
             }
         }
-        Stmt::Continue => {
+        ast::Stmt::Continue => {
             if loop_depth == 0 {
                 panic!("`continue` cannot be used outside of a loop");
             }
         }
-        Stmt::Expr(expr) => {
+        ast::Stmt::Expr(expr) => {
             expr_analyzer(expr, type_manager, variables);
         }
-        Stmt::For { var, iter, body } => {
+        ast::Stmt::For { var, iter, body } => {
             let iter_id = expr_analyzer(iter, type_manager, variables);
             let mut body_vars = variables.clone();
             let var_id = type_manager.new_type_var();
@@ -197,7 +197,7 @@ pub fn stmt_analyzer(
                 stmt_analyzer(stmt, type_manager, &mut body_vars, loop_depth + 1);
             }
         }
-        Stmt::If {
+        ast::Stmt::If {
             cond,
             body,
             else_branch,
@@ -220,7 +220,7 @@ pub fn stmt_analyzer(
                 }
             }
         }
-        Stmt::Let {
+        ast::Stmt::Let {
             variable,
             initiator,
         } => {
@@ -266,10 +266,10 @@ pub fn stmt_analyzer(
 
             variables.insert(name, var_type_id);
         }
-        Stmt::Return(expr) => {
+        ast::Stmt::Return(expr) => {
             expr_analyzer(expr, type_manager, variables);
         }
-        Stmt::While { cond, body } => {
+        ast::Stmt::While { cond, body } => {
             let cond_id = expr_analyzer(cond, type_manager, variables);
             let bool_id = type_manager.new_concrete(Type::Bool);
             type_manager
@@ -285,38 +285,38 @@ pub fn stmt_analyzer(
 }
 
 pub fn expr_analyzer(
-    expr_val: Expr,
+    expr_val: ast::Expr,
     type_manager: &mut TypeTable,
     variables: &HashMap<String, usize>,
 ) -> usize {
     match expr_val {
-        Expr::Char(_) => type_manager.new_concrete(Type::Char),
-        Expr::Int(_) => type_manager.new_concrete(Type::I64),
-        Expr::Float(_) => type_manager.new_concrete(Type::F64),
-        Expr::String(_) => type_manager.new_concrete(Type::String),
-        Expr::True | Expr::False => type_manager.new_concrete(Type::Bool),
-        Expr::Variable(name) => *variables
+        ast::Expr::Char(_) => type_manager.new_concrete(Type::Char),
+        ast::Expr::Int(_) => type_manager.new_concrete(Type::I64),
+        ast::Expr::Float(_) => type_manager.new_concrete(Type::F64),
+        ast::Expr::String(_) => type_manager.new_concrete(Type::String),
+        ast::Expr::True | ast::Expr::False => type_manager.new_concrete(Type::Bool),
+        ast::Expr::Variable(name) => *variables
             .get(&name)
             .unwrap_or_else(|| panic!("Variable `{name}` is not defined.")),
-        Expr::BinaryOp { left, op, right } => {
+        ast::Expr::BinaryOp { left, op, right } => {
             let left_id = expr_analyzer(*left, type_manager, variables);
             let right_id = expr_analyzer(*right, type_manager, variables);
 
             match op {
                 // 比較演算子: 左右の型が同じで、結果は Bool
-                BinaryOpKind::Equal
-                | BinaryOpKind::NotEqual
-                | BinaryOpKind::Greater
-                | BinaryOpKind::Less
-                | BinaryOpKind::GreaterEqual
-                | BinaryOpKind::LessEqual => {
+                ast::BinaryOpKind::Equal
+                | ast::BinaryOpKind::NotEqual
+                | ast::BinaryOpKind::Greater
+                | ast::BinaryOpKind::Less
+                | ast::BinaryOpKind::GreaterEqual
+                | ast::BinaryOpKind::LessEqual => {
                     type_manager
                         .unify(left_id, right_id)
                         .expect("Type mismatch in comparison");
                     type_manager.new_concrete(Type::Bool)
                 }
                 // 論理演算子: 左右とも Bool で、結果も Bool
-                BinaryOpKind::LogAnd | BinaryOpKind::LogOr => {
+                ast::BinaryOpKind::LogAnd | ast::BinaryOpKind::LogOr => {
                     let bool_id = type_manager.new_concrete(Type::Bool);
                     type_manager
                         .unify(left_id, bool_id)
@@ -327,7 +327,7 @@ pub fn expr_analyzer(
                     bool_id
                 }
                 // 範囲演算子 (1..10)
-                BinaryOpKind::Range => {
+                ast::BinaryOpKind::Range => {
                     type_manager
                         .unify(left_id, right_id)
                         .expect("Range operands must have same type");
@@ -342,10 +342,10 @@ pub fn expr_analyzer(
                 }
             }
         }
-        Expr::UnaryOp { target, op } => {
+        ast::Expr::UnaryOp { target, op } => {
             let target_id = expr_analyzer(*target, type_manager, variables);
             match op {
-                UnaryOpKind::Not => {
+                ast::UnaryOpKind::Not => {
                     let bool_id = type_manager.new_concrete(Type::Bool);
                     type_manager
                         .unify(target_id, bool_id)
@@ -355,13 +355,13 @@ pub fn expr_analyzer(
                 _ => target_id,
             }
         }
-        Expr::Call { calee: _, args } => {
+        ast::Expr::Call { calee: _, args } => {
             for arg in args {
                 expr_analyzer(arg, type_manager, variables);
             }
             type_manager.new_type_var()
         }
-        Expr::Function {
+        ast::Expr::Function {
             name: _,
             args: _,
             body: _,
@@ -377,14 +377,14 @@ mod tests {
     fn test_let_and_assign_success() {
         // let x: i64 = 10; x = 20;
         let program = vec![
-            Stmt::Let {
+            ast::Stmt::Let {
                 variable: ("x".into(), Some("i64".into())),
-                initiator: Some(Expr::Int("10".into())),
+                initiator: Some(ast::Expr::Int("10".into())),
             },
-            Stmt::Assign {
+            ast::Stmt::Assign {
                 target: "x".into(),
                 op: None,
-                value: Expr::Int("20".into()),
+                value: ast::Expr::Int("20".into()),
             },
         ];
         program_analyzer(program);
@@ -394,14 +394,14 @@ mod tests {
     fn test_before_let_and_assign_success() {
         // let x: i64; x = 20;
         let program = vec![
-            Stmt::Let {
+            ast::Stmt::Let {
                 variable: ("x".into(), Some("i64".into())),
                 initiator: None,
             },
-            Stmt::Assign {
+            ast::Stmt::Assign {
                 target: "x".into(),
                 op: None,
-                value: Expr::Int("20".into()),
+                value: ast::Expr::Int("20".into()),
             },
         ];
         program_analyzer(program);
@@ -412,13 +412,13 @@ mod tests {
     fn test_let_duplicate_panic() {
         // let x = 10; let x = 20;
         let program = vec![
-            Stmt::Let {
+            ast::Stmt::Let {
                 variable: ("x".into(), None),
-                initiator: Some(Expr::Int("10".into())),
+                initiator: Some(ast::Expr::Int("10".into())),
             },
-            Stmt::Let {
+            ast::Stmt::Let {
                 variable: ("x".into(), None),
-                initiator: Some(Expr::Int("20".into())),
+                initiator: Some(ast::Expr::Int("20".into())),
             },
         ];
         program_analyzer(program);
@@ -428,9 +428,9 @@ mod tests {
     #[should_panic(expected = "Type mismatch")]
     fn test_let_type_mismatch_panic() {
         // let x: bool = 10;
-        let program = vec![Stmt::Let {
+        let program = vec![ast::Stmt::Let {
             variable: ("x".into(), Some("bool".into())),
-            initiator: Some(Expr::Int("10".into())),
+            initiator: Some(ast::Expr::Int("10".into())),
         }];
         program_analyzer(program);
     }
@@ -439,17 +439,17 @@ mod tests {
     fn test_if_and_while_success() {
         // if (true) { let x = 10; } while (false) { break; continue; }
         let program = vec![
-            Stmt::If {
-                cond: Expr::True,
-                body: vec![Stmt::Let {
+            ast::Stmt::If {
+                cond: ast::Expr::True,
+                body: vec![ast::Stmt::Let {
                     variable: ("x".into(), None),
-                    initiator: Some(Expr::Int("10".into())),
+                    initiator: Some(ast::Expr::Int("10".into())),
                 }],
                 else_branch: None,
             },
-            Stmt::While {
-                cond: Expr::False,
-                body: vec![Stmt::Break, Stmt::Continue],
+            ast::Stmt::While {
+                cond: ast::Expr::False,
+                body: vec![ast::Stmt::Break, ast::Stmt::Continue],
             },
         ];
         program_analyzer(program);
@@ -458,23 +458,23 @@ mod tests {
     #[test]
     #[should_panic(expected = "outside of a loop")]
     fn test_break_outside_loop_panic() {
-        let program = vec![Stmt::Break];
+        let program = vec![ast::Stmt::Break];
         program_analyzer(program);
     }
 
     #[test]
     fn test_for_loop_success() {
         // for i in 1..10 { let x = i; }
-        let program = vec![Stmt::For {
+        let program = vec![ast::Stmt::For {
             var: "i".into(),
-            iter: Expr::BinaryOp {
-                left: Box::new(Expr::Int("1".into())),
-                op: BinaryOpKind::Range,
-                right: Box::new(Expr::Int("10".into())),
+            iter: ast::Expr::BinaryOp {
+                left: Box::new(ast::Expr::Int("1".into())),
+                op: ast::BinaryOpKind::Range,
+                right: Box::new(ast::Expr::Int("10".into())),
             },
-            body: vec![Stmt::Let {
+            body: vec![ast::Stmt::Let {
                 variable: ("x".into(), None),
-                initiator: Some(Expr::Variable("i".into())),
+                initiator: Some(ast::Expr::Variable("i".into())),
             }],
         }];
         program_analyzer(program);
