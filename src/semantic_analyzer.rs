@@ -2,71 +2,15 @@ use crate::{ast, hir};
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Type {
-    //符号付き整数
-    I8,
-    I16,
-    I32,
-    I64,
-    I128,
-    //符号なし整数
-    U8,
-    U16,
-    U32,
-    U64,
-    U128,
-    //浮動小数点数
-    F16,
-    F32,
-    F64,
-    F128,
-    //文字
-    Char,
-    ShortChar,
-    //真偽値
-    Bool,
-    //文字列
-    String,
-    //何も返さない（戻り値用）
-    Void,
-    //確定していない場合
-    Unknown(usize),
-}
-impl Type {
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s {
-            "i8" => Some(Type::I8),
-            "i16" => Some(Type::I16),
-            "i32" => Some(Type::I32),
-            "i64" => Some(Type::I64),
-            "i128" => Some(Type::I128),
-            "u8" => Some(Type::U8),
-            "u16" => Some(Type::U16),
-            "u32" => Some(Type::U32),
-            "u64" => Some(Type::U64),
-            "u128" => Some(Type::U128),
-            "f16" => Some(Type::F16),
-            "f32" => Some(Type::F32),
-            "f64" => Some(Type::F64),
-            "f128" => Some(Type::F128),
-            "char" => Some(Type::Char),
-            "short_char" => Some(Type::ShortChar),
-            "bool" => Some(Type::Bool),
-            "string" => Some(Type::String),
-            _ => None,
-        }
-    }
-}
 //Union-Find(DSU)
 #[derive(Debug, Clone)]
-pub struct TypeTable {
+pub struct TypeTableDSU {
     // Union-Find の親ポインタ
     parent: Vec<usize>,
     // 各ノードの現在の型情報
-    types: Vec<Type>,
+    types: Vec<hir::Type>,
 }
-impl TypeTable {
+impl TypeTableDSU {
     pub fn new() -> Self {
         Self {
             parent: Vec::new(),
@@ -78,12 +22,12 @@ impl TypeTable {
     pub fn new_type_var(&mut self) -> usize {
         let id = self.parent.len();
         self.parent.push(id);
-        self.types.push(Type::Unknown(id));
+        self.types.push(hir::Type::Unknown(id));
         id
     }
 
-    /// 既知の具象型（例: Type::I32）を登録してそのIDを返す
-    pub fn new_concrete(&mut self, ty: Type) -> usize {
+    /// 既知の具象型（例: hir::Type::I32）を登録してそのIDを返す
+    pub fn new_concrete(&mut self, ty: hir::Type) -> usize {
         let id = self.parent.len();
         self.parent.push(id);
         self.types.push(ty);
@@ -118,11 +62,11 @@ impl TypeTable {
 
         match (type_a, type_b) {
             // 片方が Unknown なら、もう片方の型に合流させる
-            (Type::Unknown(_), concrete) => {
+            (hir::Type::Unknown(_), concrete) => {
                 self.parent[root_a] = root_b;
                 self.types[root_b] = concrete;
             }
-            (concrete, Type::Unknown(_)) => {
+            (concrete, hir::Type::Unknown(_)) => {
                 self.parent[root_b] = root_a;
                 self.types[root_a] = concrete;
             }
@@ -138,22 +82,23 @@ impl TypeTable {
     }
 
     /// 最終的に確定した型を取得する
-    pub fn get_type(&mut self, id: usize) -> Type {
+    pub fn get_type(&mut self, id: usize) -> hir::Type {
         let root = self.find(id);
         self.types[root].clone()
     }
 }
 
 pub fn program_analyzer(program_val: ast::Program) {
-    let mut type_manager = TypeTable::new();
+    let mut type_manager = TypeTableDSU::new();
     let mut variables: HashMap<String, usize> = HashMap::new();
     for line in program_val {
         stmt_analyzer(line, &mut type_manager, &mut variables, 0);
     }
 }
+
 pub fn stmt_analyzer(
     statement: ast::Stmt,
-    type_manager: &mut TypeTable,
+    type_manager: &mut TypeTableDSU,
     variables: &mut HashMap<String, usize>,
     loop_depth: usize,
 ) {
@@ -203,7 +148,7 @@ pub fn stmt_analyzer(
             else_branch,
         } => {
             let cond_id = expr_analyzer(cond, type_manager, variables);
-            let bool_id = type_manager.new_concrete(Type::Bool);
+            let bool_id = type_manager.new_concrete(hir::Type::Bool);
             type_manager
                 .unify(cond_id, bool_id)
                 .expect("Condition of if statement must be of type Bool");
@@ -238,7 +183,7 @@ pub fn stmt_analyzer(
 
                 // let x: i32;
                 (Some(type_str), None) => {
-                    let annot_type = Type::from_str(&type_str)
+                    let annot_type = hir::Type::from_str(&type_str)
                         .unwrap_or_else(|| panic!("Unknown type `{type_str}`"));
 
                     type_manager.new_concrete(annot_type)
@@ -251,7 +196,7 @@ pub fn stmt_analyzer(
                 (Some(type_str), Some(init_expr)) => {
                     let init_type_id = expr_analyzer(init_expr, type_manager, variables);
 
-                    let annot_type = Type::from_str(&type_str)
+                    let annot_type = hir::Type::from_str(&type_str)
                         .unwrap_or_else(|| panic!("Unknown type `{type_str}`"));
 
                     let annot_type_id = type_manager.new_concrete(annot_type);
@@ -271,7 +216,7 @@ pub fn stmt_analyzer(
         }
         ast::Stmt::While { cond, body } => {
             let cond_id = expr_analyzer(cond, type_manager, variables);
-            let bool_id = type_manager.new_concrete(Type::Bool);
+            let bool_id = type_manager.new_concrete(hir::Type::Bool);
             type_manager
                 .unify(cond_id, bool_id)
                 .expect("Condition of while loop must be of type Bool");
@@ -286,15 +231,15 @@ pub fn stmt_analyzer(
 
 pub fn expr_analyzer(
     expr_val: ast::Expr,
-    type_manager: &mut TypeTable,
+    type_manager: &mut TypeTableDSU,
     variables: &HashMap<String, usize>,
 ) -> usize {
     match expr_val {
-        ast::Expr::Char(_) => type_manager.new_concrete(Type::Char),
-        ast::Expr::Int(_) => type_manager.new_concrete(Type::I64),
-        ast::Expr::Float(_) => type_manager.new_concrete(Type::F64),
-        ast::Expr::String(_) => type_manager.new_concrete(Type::String),
-        ast::Expr::True | ast::Expr::False => type_manager.new_concrete(Type::Bool),
+        ast::Expr::Char(_) => type_manager.new_concrete(hir::Type::Char),
+        ast::Expr::Int(_) => type_manager.new_concrete(hir::Type::I64),
+        ast::Expr::Float(_) => type_manager.new_concrete(hir::Type::F64),
+        ast::Expr::String(_) => type_manager.new_concrete(hir::Type::String),
+        ast::Expr::True | ast::Expr::False => type_manager.new_concrete(hir::Type::Bool),
         ast::Expr::Variable(name) => *variables
             .get(&name)
             .unwrap_or_else(|| panic!("Variable `{name}` is not defined.")),
@@ -313,11 +258,11 @@ pub fn expr_analyzer(
                     type_manager
                         .unify(left_id, right_id)
                         .expect("Type mismatch in comparison");
-                    type_manager.new_concrete(Type::Bool)
+                    type_manager.new_concrete(hir::Type::Bool)
                 }
                 // 論理演算子: 左右とも Bool で、結果も Bool
                 ast::BinaryOpKind::LogAnd | ast::BinaryOpKind::LogOr => {
-                    let bool_id = type_manager.new_concrete(Type::Bool);
+                    let bool_id = type_manager.new_concrete(hir::Type::Bool);
                     type_manager
                         .unify(left_id, bool_id)
                         .expect("Left operand of logical op must be Bool");
@@ -346,7 +291,7 @@ pub fn expr_analyzer(
             let target_id = expr_analyzer(*target, type_manager, variables);
             match op {
                 ast::UnaryOpKind::Not => {
-                    let bool_id = type_manager.new_concrete(Type::Bool);
+                    let bool_id = type_manager.new_concrete(hir::Type::Bool);
                     type_manager
                         .unify(target_id, bool_id)
                         .expect("Operand of logical NOT must be Bool");
