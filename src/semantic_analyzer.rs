@@ -88,20 +88,63 @@ impl TypeTableDSU {
     }
 }
 
-pub fn program_analyzer(program_val: ast::Program) {
+pub fn program_analyzer(program_val: ast::Program) -> hir::Program {
     let mut type_manager = TypeTableDSU::new();
-    let mut variables: HashMap<String, usize> = HashMap::new();
+    let mut variables: HashMap<String, hir::VarId> = HashMap::new();
+    let mut var_table = hir::VarTable { vars: Vec::new() };
+    let mut statements = Vec::new();
+
     for line in program_val {
-        stmt_analyzer(line, &mut type_manager, &mut variables, 0);
+        statements.push(stmt_analyzer(
+            line,
+            &mut type_manager,
+            &mut var_table,
+            &mut variables,
+            0,
+        ));
+    }
+
+    let mut type_table = hir::TypeTable {
+        types: Vec::new(),
+        ids: HashMap::new(),
+    };
+
+    let mut type_ids = Vec::new();
+
+    for id in 0..type_manager.parent.len() {
+        let ty = type_manager.get_type(id);
+
+        let type_id = if let Some(&id) = type_table.ids.get(&ty) {
+            id
+        } else {
+            let id = hir::TypeId(type_table.types.len());
+            type_table.types.push(ty.clone());
+            type_table.ids.insert(ty, id);
+            id
+        };
+
+        type_ids.push(type_id);
+    }
+
+    for var in &mut var_table.vars {
+        var.ty = type_ids[var.ty.0];
+    }
+
+    hir::Program {
+        statements,
+        variables: var_table,
+        // TODO: HIR内のTypeIdの正規化はされていないのであとで実装する
+        types: type_table,
     }
 }
 
 pub fn stmt_analyzer(
     statement: ast::Stmt,
     type_manager: &mut TypeTableDSU,
-    variables: &mut HashMap<String, usize>,
+    var_table: &mut hir::VarTable,
+    variables: &mut HashMap<String, hir::VarId>,
     loop_depth: usize,
-) {
+) -> hir::Stmt {
     match statement {
         ast::Stmt::Assign {
             target,
@@ -233,7 +276,8 @@ pub fn expr_analyzer(
     expr_val: ast::Expr,
     type_manager: &mut TypeTableDSU,
     variables: &HashMap<String, usize>,
-) -> usize {
+) -> usize //hir::ExprTyped
+{
     match expr_val {
         ast::Expr::Char(_) => type_manager.new_concrete(hir::Type::Char),
         ast::Expr::Int(_) => type_manager.new_concrete(hir::Type::I64),
