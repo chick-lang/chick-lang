@@ -332,7 +332,38 @@ mod tests {
                 value: ast::Expr::Int("20".into()),
             },
         ];
-        program_analyzer(program);
+
+        let result = program_analyzer(program);
+
+        let ty = *result
+            .types
+            .ids
+            .get(&hir::Type::I64)
+            .expect("i64 is not registered");
+
+        let x = match &result.statements[0] {
+            hir::Stmt::Let { variable, .. } => *variable,
+            _ => panic!("Expected Let statement"),
+        };
+
+        assert_eq!(
+            result.statements,
+            vec![
+                hir::Stmt::Let {
+                    variable: x,
+                    initiator: Some(hir::Expr::I64(10)),
+                },
+                hir::Stmt::Assign {
+                    target: x,
+                    op: None,
+                    value: (hir::Expr::I64(20), ty),
+                },
+            ]
+        );
+
+        assert_eq!(result.variables.vars.len(), 1);
+        assert_eq!(result.variables.vars[0].name, "x");
+        assert_eq!(result.variables.vars[0].ty, ty);
     }
 
     #[test]
@@ -349,7 +380,38 @@ mod tests {
                 value: ast::Expr::Int("20".into()),
             },
         ];
-        program_analyzer(program);
+
+        let result = program_analyzer(program);
+
+        let ty = *result
+            .types
+            .ids
+            .get(&hir::Type::I64)
+            .expect("i64 is not registered");
+
+        let x = match &result.statements[0] {
+            hir::Stmt::Let { variable, .. } => *variable,
+            _ => panic!("Expected Let statement"),
+        };
+
+        assert_eq!(
+            result.statements,
+            vec![
+                hir::Stmt::Let {
+                    variable: x,
+                    initiator: None,
+                },
+                hir::Stmt::Assign {
+                    target: x,
+                    op: None,
+                    value: (hir::Expr::I64(20), ty),
+                },
+            ]
+        );
+
+        assert_eq!(result.variables.vars.len(), 1);
+        assert_eq!(result.variables.vars[0].name, "x");
+        assert_eq!(result.variables.vars[0].ty, ty);
     }
 
     #[test]
@@ -366,7 +428,7 @@ mod tests {
                 initiator: Some(ast::Expr::Int("20".into())),
             },
         ];
-        program_analyzer(program);
+        let _ = program_analyzer(program);
     }
 
     #[test]
@@ -377,7 +439,7 @@ mod tests {
             variable: ("x".into(), Some("bool".into())),
             initiator: Some(ast::Expr::Int("10".into())),
         }];
-        program_analyzer(program);
+        let _ = program_analyzer(program);
     }
 
     #[test]
@@ -397,14 +459,57 @@ mod tests {
                 body: vec![ast::Stmt::Break, ast::Stmt::Continue],
             },
         ];
-        program_analyzer(program);
+
+        let result = program_analyzer(program);
+
+        let i64_id = *result.types.ids.get(&hir::Type::I64).unwrap();
+        let bool_id = *result.types.ids.get(&hir::Type::Bool).unwrap();
+
+        // If
+        let hir::Stmt::If {
+            cond,
+            body,
+            else_branch,
+        } = &result.statements[0]
+        else {
+            panic!("Expected If statement");
+        };
+
+        assert_eq!(cond, &(hir::Expr::Bool(true), bool_id));
+        assert!(else_branch.is_none());
+
+        let hir::Stmt::Let {
+            variable: _,
+            initiator,
+        } = &body.0[0]
+        else {
+            panic!("Expected Let statement");
+        };
+
+        assert_eq!(initiator, &Some(hir::Expr::I64(10)));
+
+        // While
+        let hir::Stmt::While { cond, body } = &result.statements[1] else {
+            panic!("Expected While statement");
+        };
+
+        assert_eq!(cond, &(hir::Expr::Bool(false), bool_id));
+        assert_eq!(
+            *body,
+            hir::Block(vec![hir::Stmt::Break, hir::Stmt::Continue,])
+        );
+
+        // Variable table
+        assert_eq!(result.variables.vars.len(), 1);
+        assert_eq!(result.variables.vars[0].name, "x");
+        assert_eq!(result.variables.vars[0].ty, i64_id);
     }
 
     #[test]
     #[should_panic(expected = "outside of a loop")]
     fn test_break_outside_loop_panic() {
         let program = vec![ast::Stmt::Break];
-        program_analyzer(program);
+        let _ = program_analyzer(program);
     }
 
     #[test]
@@ -422,6 +527,43 @@ mod tests {
                 initiator: Some(ast::Expr::Variable("i".into())),
             }],
         }];
-        program_analyzer(program);
+
+        let result = program_analyzer(program);
+
+        let ty = *result.types.ids.get(&hir::Type::I64).unwrap();
+
+        let hir::Stmt::For { var, iter, body } = &result.statements[0] else {
+            panic!("Expected For statement");
+        };
+
+        assert_eq!(
+            iter,
+            &(
+                hir::Expr::BinaryOp {
+                    left: Box::new((hir::Expr::I64(1), ty)),
+                    op: hir::BinaryOpKind::Range,
+                    right: Box::new((hir::Expr::I64(10), ty)),
+                },
+                ty,
+            )
+        );
+
+        let hir::Stmt::Let {
+            variable,
+            initiator,
+        } = &body.0[0]
+        else {
+            panic!("Expected Let statement");
+        };
+
+        assert_ne!(var, variable);
+
+        assert_eq!(initiator, &Some(hir::Expr::Variable(*var)));
+
+        assert_eq!(result.variables.vars.len(), 2);
+        assert_eq!(result.variables.vars[0].name, "i");
+        assert_eq!(result.variables.vars[0].ty, ty);
+        assert_eq!(result.variables.vars[1].name, "x");
+        assert_eq!(result.variables.vars[1].ty, ty);
     }
 }
