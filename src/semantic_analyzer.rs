@@ -276,14 +276,37 @@ pub fn expr_analyzer(
     expr_val: ast::Expr,
     type_manager: &mut TypeTableDSU,
     variables: &HashMap<String, usize>,
-) -> usize //hir::ExprTyped
-{
+) -> hir::ExprTyped {
     match expr_val {
-        ast::Expr::Char(_) => type_manager.new_concrete(hir::Type::Char),
-        ast::Expr::Int(_) => type_manager.new_concrete(hir::Type::I64),
-        ast::Expr::Float(_) => type_manager.new_concrete(hir::Type::F64),
-        ast::Expr::String(_) => type_manager.new_concrete(hir::Type::String),
-        ast::Expr::True | ast::Expr::False => type_manager.new_concrete(hir::Type::Bool),
+        ast::Expr::Char(c) => (
+            hir::Expr::Char(c),
+            hir::TypeId(type_manager.new_concrete(hir::Type::Char)),
+        ),
+        ast::Expr::Int(value) => {
+            // TODO: 数値リテラルの型推論を実装する
+            let value = value.parse::<i64>().unwrap();
+            let ty = type_manager.new_concrete(hir::Type::I64);
+            (hir::Expr::I64(value), hir::TypeId(ty))
+        }
+
+        ast::Expr::Float(value) => {
+            // TODO: 数値リテラルの型推論を実装する
+            let value = value.parse::<f64>().unwrap();
+            let ty = type_manager.new_concrete(hir::Type::F64);
+            (hir::Expr::F64(value), hir::TypeId(ty))
+        }
+        ast::Expr::String(s) => (
+            hir::Expr::String(s),
+            hir::TypeId(type_manager.new_concrete(hir::Type::String)),
+        ),
+        ast::Expr::True => (
+            hir::Expr::Bool(true),
+            hir::TypeId(type_manager.new_concrete(hir::Type::Bool)),
+        ),
+        ast::Expr::False => (
+            hir::Expr::Bool(false),
+            hir::TypeId(type_manager.new_concrete(hir::Type::Bool)),
+        ),
         ast::Expr::Variable(name) => *variables
             .get(&name)
             .unwrap_or_else(|| panic!("Variable `{name}` is not defined.")),
