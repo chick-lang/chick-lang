@@ -147,18 +147,24 @@ pub fn stmt_analyzer(
     loop_depth: usize,
 ) -> hir::Stmt {
     match statement {
-        ast::Stmt::Assign {
-            target,
-            op: _,
-            value,
-        } => {
+        ast::Stmt::Assign { target, op, value } => {
             let target_id = *variables
                 .get(&target)
                 .unwrap_or_else(|| panic!("{target} is not defined."));
-            let value_id = expr_analyzer(value, type_manager, variables);
+            let target_id_usize = match target_id {
+                hir::VarId(x) => x,
+            };
+            let target_type_id = var_table.vars[target_id_usize].ty;
+            let mut child_var_table = var_table.clone();
+            let hir_value = expr_analyzer(value, type_manager, &mut child_var_table, variables);
             type_manager
-                .unify(target_id, value_id)
+                .unify(target_type_id, hir_value.1)
                 .expect("Type mismatch in assignment");
+            hir::Stmt::Assign {
+                target: target_id,
+                op,
+                value: hir_value,
+            }
         }
         ast::Stmt::Break => {
             if loop_depth == 0 {
