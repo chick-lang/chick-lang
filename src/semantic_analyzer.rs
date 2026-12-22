@@ -201,22 +201,48 @@ pub fn stmt_analyzer(
             body,
             else_branch,
         } => {
-            let cond_id = expr_analyzer(cond, type_manager, variables);
+            let cond_expr_typed =
+                expr_analyzer(cond, type_manager, &mut var_table.clone(), variables);
             let bool_id = type_manager.new_concrete(hir::Type::Bool);
             type_manager
-                .unify(cond_id, bool_id)
+                .unify(cond_expr_typed.1, bool_id)
                 .expect("Condition of if statement must be of type Bool");
 
             let mut body_vars = variables.clone();
+            let mut body_var_table = var_table.clone();
+            let mut body_block = Vec::new();
             for stmt in body {
-                stmt_analyzer(stmt, type_manager, &mut body_vars, loop_depth);
+                body_block.push(stmt_analyzer(
+                    stmt,
+                    type_manager,
+                    &mut body_var_table,
+                    &mut body_vars,
+                    loop_depth,
+                ));
             }
 
-            if let Some(else_stmts) = else_branch {
-                let mut else_vars = variables.clone();
-                for stmt in else_stmts {
-                    stmt_analyzer(stmt, type_manager, &mut else_vars, loop_depth);
+            let else_branch = match else_branch {
+                Some(else_stmts) => {
+                    let mut else_vars = variables.clone();
+                    let mut else_var_table = var_table.clone();
+                    let mut else_block = Vec::new();
+                    for stmt in else_stmts {
+                        else_block.push(stmt_analyzer(
+                            stmt,
+                            type_manager,
+                            &mut else_var_table,
+                            &mut else_vars,
+                            loop_depth,
+                        ));
+                    }
+                    Some(hir::Block(else_block))
                 }
+                None => None,
+            };
+            hir::Stmt::If {
+                cond: cond_expr_typed,
+                body: hir::Block(body_block),
+                else_branch,
             }
         }
         ast::Stmt::Let {
