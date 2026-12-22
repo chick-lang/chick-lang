@@ -219,41 +219,65 @@ pub fn stmt_analyzer(
                 panic!("Variable `{name}` is already declared in this scope.");
             }
 
-            let var_type_id = match (type_annot, initiator) {
-                // let x;
-                (None, None) => {
-                    panic!("Variable `{name}` needs either a type annotation or an initializer.");
-                }
+            let (var_expr, var_type_id): (Option<hir::Expr>, hir::TypeId) =
+                match (type_annot, initiator) {
+                    // let x;
+                    (None, None) => {
+                        panic!(
+                            "Variable `{name}` needs either a type annotation or an initializer."
+                        );
+                    }
 
-                // let x: i32;
-                (Some(type_str), None) => {
-                    let annot_type = hir::Type::from_str(&type_str)
-                        .unwrap_or_else(|| panic!("Unknown type `{type_str}`"));
+                    // let x: i32;
+                    (Some(type_str), None) => {
+                        let annot_type = hir::Type::from_str(&type_str)
+                            .unwrap_or_else(|| panic!("Unknown type `{type_str}`"));
 
-                    type_manager.new_concrete(annot_type)
-                }
+                        (None, type_manager.new_concrete(annot_type))
+                    }
 
-                // let x = expr;
-                (None, Some(init_expr)) => expr_analyzer(init_expr, type_manager, variables),
+                    // let x = expr;
+                    (None, Some(init_expr)) => {
+                        let mut child_var_table = var_table.clone();
+                        match expr_analyzer(
+                            init_expr,
+                            type_manager,
+                            &mut child_var_table,
+                            variables,
+                        ) {
+                            (e, t) => (Some(e), t),
+                        }
+                    }
 
-                // let x: i32 = expr;
-                (Some(type_str), Some(init_expr)) => {
-                    let init_type_id = expr_analyzer(init_expr, type_manager, variables);
+                    // let x: i32 = expr;
+                    (Some(type_str), Some(init_expr)) => {
+                        let mut child_var_table = var_table.clone();
+                        let init_expr =
+                            expr_analyzer(init_expr, type_manager, &mut child_var_table, variables);
+                        let init_type_id = init_expr.1;
 
-                    let annot_type = hir::Type::from_str(&type_str)
-                        .unwrap_or_else(|| panic!("Unknown type `{type_str}`"));
+                        let annot_type = hir::Type::from_str(&type_str)
+                            .unwrap_or_else(|| panic!("Unknown type `{type_str}`"));
 
-                    let annot_type_id = type_manager.new_concrete(annot_type);
+                        let annot_type_id = type_manager.new_concrete(annot_type);
 
-                    type_manager
-                        .unify(annot_type_id, init_type_id)
-                        .expect("Type mismatch between type annotation and initializer");
+                        type_manager
+                            .unify(annot_type_id, init_type_id)
+                            .expect("Type mismatch between type annotation and initializer");
 
-                    annot_type_id
-                }
-            };
-
-            variables.insert(name, var_type_id);
+                        (Some(init_expr.0), annot_type_id)
+                    }
+                };
+            let var_id = hir::VarId(var_table.vars.len());
+            var_table.vars.push(hir::VarInfo {
+                name: name.clone(),
+                ty: var_type_id,
+            });
+            variables.insert(name, var_id);
+            hir::Stmt::Let {
+                variable: var_id,
+                initiator: var_expr,
+            }
         }
         ast::Stmt::Return(expr) => {
             expr_analyzer(expr, type_manager, variables);
