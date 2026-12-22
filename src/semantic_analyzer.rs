@@ -483,11 +483,29 @@ pub fn expr_analyzer(
                 result_type_id,
             )
         }
-        ast::Expr::Call { calee: _, args } => {
+        ast::Expr::Call { calee, args } => {
+            let mut args_expr_typed = Vec::new();
             for arg in args {
-                expr_analyzer(arg, type_manager, variables);
+                args_expr_typed.push(expr_analyzer(
+                    arg,
+                    type_manager,
+                    &mut var_table.clone(),
+                    variables,
+                ));
             }
-            type_manager.new_type_var()
+            (
+                hir::Expr::Call {
+                    // calee: Box::new(expr_analyzer(
+                    //     *calee,
+                    //     type_manager,
+                    //     &mut var_table.clone(),
+                    //     variables,
+                    // )),
+                    calee,
+                    args: args_expr_typed,
+                },
+                type_manager.new_type_var(), // TODO: ちゃんと型推論書く
+            )
         }
         ast::Expr::Function {
             name: _,
