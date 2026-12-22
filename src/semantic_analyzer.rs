@@ -184,16 +184,35 @@ pub fn stmt_analyzer(
             hir::Stmt::Expr(expr_hir)
         }
         ast::Stmt::For { var, iter, body } => {
-            let iter_id = expr_analyzer(iter, type_manager, variables);
-            let mut body_vars = variables.clone();
-            let var_id = type_manager.new_type_var();
+            let iter_expr_typed =
+                expr_analyzer(iter, type_manager, &mut var_table.clone(), variables);
+            let new_var_type_id = type_manager.new_type_var();
             type_manager
-                .unify(var_id, iter_id)
+                .unify(new_var_type_id, iter_expr_typed.1)
                 .expect("Type mismatch in for-loop iterator");
+            let var_id = hir::VarId(var_table.vars.len());
+            var_table.vars.push(hir::VarInfo {
+                name: var.clone(),
+                ty: new_var_type_id,
+            });
+            let mut body_vars = variables.clone();
+            let mut body_var_table = var_table.clone();
+            let mut body_block = Vec::new();
             body_vars.insert(var, var_id);
 
             for stmt in body {
-                stmt_analyzer(stmt, type_manager, &mut body_vars, loop_depth + 1);
+                body_block.push(stmt_analyzer(
+                    stmt,
+                    type_manager,
+                    &mut body_var_table,
+                    &mut body_vars,
+                    loop_depth + 1,
+                ));
+            }
+            hir::Stmt::For {
+                var: var_id,
+                iter: iter_expr_typed,
+                body: hir::Block(body_block),
             }
         }
         ast::Stmt::If {
