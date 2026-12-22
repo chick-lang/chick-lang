@@ -228,8 +228,7 @@ pub fn stmt_analyzer(
                 hir::VarId(x) => x,
             };
             let target_type_id = var_table.vars[target_id_usize].ty;
-            let mut child_var_table = var_table.clone();
-            let hir_value = expr_analyzer(value, type_manager, &mut child_var_table, variables);
+            let hir_value = expr_analyzer(value, type_manager, var_table, variables);
             type_manager
                 .unify(target_type_id, hir_value.1)
                 .expect("Type mismatch in assignment");
@@ -252,13 +251,11 @@ pub fn stmt_analyzer(
             hir::Stmt::Continue
         }
         ast::Stmt::Expr(expr) => {
-            let (expr_hir, _) =
-                expr_analyzer(expr, type_manager, &mut var_table.clone(), variables);
+            let (expr_hir, _) = expr_analyzer(expr, type_manager, var_table, variables);
             hir::Stmt::Expr(expr_hir)
         }
         ast::Stmt::For { var, iter, body } => {
-            let iter_expr_typed =
-                expr_analyzer(iter, type_manager, &mut var_table.clone(), variables);
+            let iter_expr_typed = expr_analyzer(iter, type_manager, var_table, variables);
             let new_var_type_id = type_manager.new_type_var();
             type_manager
                 .unify(new_var_type_id, iter_expr_typed.1)
@@ -269,7 +266,6 @@ pub fn stmt_analyzer(
                 ty: new_var_type_id,
             });
             let mut body_vars = variables.clone();
-            let mut body_var_table = var_table.clone();
             let mut body_block = Vec::new();
             body_vars.insert(var, var_id);
 
@@ -277,7 +273,7 @@ pub fn stmt_analyzer(
                 body_block.push(stmt_analyzer(
                     stmt,
                     type_manager,
-                    &mut body_var_table,
+                    var_table,
                     &mut body_vars,
                     loop_depth + 1,
                 ));
@@ -293,21 +289,19 @@ pub fn stmt_analyzer(
             body,
             else_branch,
         } => {
-            let cond_expr_typed =
-                expr_analyzer(cond, type_manager, &mut var_table.clone(), variables);
+            let cond_expr_typed = expr_analyzer(cond, type_manager, var_table, variables);
             let bool_id = type_manager.new_concrete(hir::Type::Bool);
             type_manager
                 .unify(cond_expr_typed.1, bool_id)
                 .expect("Condition of if statement must be of type Bool");
 
             let mut body_vars = variables.clone();
-            let mut body_var_table = var_table.clone();
             let mut body_block = Vec::new();
             for stmt in body {
                 body_block.push(stmt_analyzer(
                     stmt,
                     type_manager,
-                    &mut body_var_table,
+                    var_table,
                     &mut body_vars,
                     loop_depth,
                 ));
@@ -316,13 +310,12 @@ pub fn stmt_analyzer(
             let else_branch = match else_branch {
                 Some(else_stmts) => {
                     let mut else_vars = variables.clone();
-                    let mut else_var_table = var_table.clone();
                     let mut else_block = Vec::new();
                     for stmt in else_stmts {
                         else_block.push(stmt_analyzer(
                             stmt,
                             type_manager,
-                            &mut else_var_table,
+                            var_table,
                             &mut else_vars,
                             loop_depth,
                         ));
@@ -366,22 +359,15 @@ pub fn stmt_analyzer(
 
                     // let x = expr;
                     (None, Some(init_expr)) => {
-                        let mut child_var_table = var_table.clone();
-                        match expr_analyzer(
-                            init_expr,
-                            type_manager,
-                            &mut child_var_table,
-                            variables,
-                        ) {
+                        match expr_analyzer(init_expr, type_manager, var_table, variables) {
                             (e, t) => (Some(e), t),
                         }
                     }
 
                     // let x: i32 = expr;
                     (Some(type_str), Some(init_expr)) => {
-                        let mut child_var_table = var_table.clone();
                         let init_expr =
-                            expr_analyzer(init_expr, type_manager, &mut child_var_table, variables);
+                            expr_analyzer(init_expr, type_manager, var_table, variables);
                         let init_type_id = init_expr.1;
 
                         let annot_type = hir::Type::from_str(&type_str)
@@ -408,25 +394,23 @@ pub fn stmt_analyzer(
             }
         }
         ast::Stmt::Return(expr) => {
-            let expr_typed = expr_analyzer(expr, type_manager, &mut var_table.clone(), variables);
+            let expr_typed = expr_analyzer(expr, type_manager, var_table, variables);
             hir::Stmt::Return(expr_typed)
         }
         ast::Stmt::While { cond, body } => {
-            let cond_expr_typed =
-                expr_analyzer(cond, type_manager, &mut var_table.clone(), variables);
+            let cond_expr_typed = expr_analyzer(cond, type_manager, var_table, variables);
             let bool_id = type_manager.new_concrete(hir::Type::Bool);
             type_manager
                 .unify(cond_expr_typed.1, bool_id)
                 .expect("Condition of while loop must be of type Bool");
 
             let mut body_vars = variables.clone();
-            let mut body_var_table = var_table.clone();
             let mut body_block = Vec::new();
             for stmt in body {
                 body_block.push(stmt_analyzer(
                     stmt,
                     type_manager,
-                    &mut body_var_table,
+                    var_table,
                     &mut body_vars,
                     loop_depth + 1,
                 ));
@@ -483,10 +467,8 @@ pub fn expr_analyzer(
             (hir::Expr::Variable(var), type_id)
         }
         ast::Expr::BinaryOp { left, op, right } => {
-            let left_expr_typed =
-                expr_analyzer(*left, type_manager, &mut var_table.clone(), variables);
-            let right_expr_typed =
-                expr_analyzer(*right, type_manager, &mut var_table.clone(), variables);
+            let left_expr_typed = expr_analyzer(*left, type_manager, var_table, variables);
+            let right_expr_typed = expr_analyzer(*right, type_manager, var_table, variables);
             let result_type_id = match op {
                 // 比較演算子: 左右の型が同じで、結果は Bool
                 ast::BinaryOpKind::Equal
@@ -536,8 +518,7 @@ pub fn expr_analyzer(
             )
         }
         ast::Expr::UnaryOp { target, op } => {
-            let target_expr_typed =
-                expr_analyzer(*target, type_manager, &mut var_table.clone(), variables);
+            let target_expr_typed = expr_analyzer(*target, type_manager, var_table, variables);
             let result_type_id = match op {
                 ast::UnaryOpKind::Not => {
                     let bool_id = type_manager.new_concrete(hir::Type::Bool);
@@ -559,19 +540,14 @@ pub fn expr_analyzer(
         ast::Expr::Call { calee, args } => {
             let mut args_expr_typed = Vec::new();
             for arg in args {
-                args_expr_typed.push(expr_analyzer(
-                    arg,
-                    type_manager,
-                    &mut var_table.clone(),
-                    variables,
-                ));
+                args_expr_typed.push(expr_analyzer(arg, type_manager, var_table, variables));
             }
             (
                 hir::Expr::Call {
                     // calee: Box::new(expr_analyzer(
                     //     *calee,
                     //     type_manager,
-                    //     &mut var_table.clone(),
+                    //     var_table,
                     //     variables,
                     // )),
                     calee,
@@ -591,6 +567,7 @@ pub fn expr_analyzer(
                 variables.insert(name, function_id);
             }
             let mut arg_var_ids = Vec::new();
+            let mut body_vars = variables.clone();
             for (argname, typename) in args {
                 let var_id = hir::VarId(var_table.vars.len());
                 let var_type_id = if let Some(typename) = typename {
@@ -605,17 +582,15 @@ pub fn expr_analyzer(
                     name: argname.clone(),
                     ty: var_type_id,
                 });
-                variables.insert(argname, var_id);
+                body_vars.insert(argname, var_id);
                 arg_var_ids.push(var_id);
             }
-            let mut body_vars = variables.clone();
-            let mut body_var_table = var_table.clone();
             let mut body_block = Vec::new();
             for stmt in body {
                 body_block.push(stmt_analyzer(
                     stmt,
                     type_manager,
-                    &mut body_var_table,
+                    var_table,
                     &mut body_vars,
                     0,
                 ));
