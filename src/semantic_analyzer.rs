@@ -507,11 +507,54 @@ pub fn expr_analyzer(
                 type_manager.new_type_var(), // TODO: ちゃんと型推論書く
             )
         }
-        ast::Expr::Function {
-            name: _,
-            args: _,
-            body: _,
-        } => type_manager.new_type_var(),
+        ast::Expr::Function { name, args, body } => {
+            let function_id = hir::VarId(var_table.vars.len());
+            let function_type_id = type_manager.new_type_var(); // TODO: ちゃんと型推論書く
+            if let Some(name) = name {
+                var_table.vars.push(hir::VarInfo {
+                    name: name.clone(),
+                    ty: function_type_id,
+                });
+                variables.insert(name, function_id);
+            }
+            let mut arg_var_ids = Vec::new();
+            for (argname, typename) in args {
+                let var_id = hir::VarId(var_table.vars.len());
+                let var_type_id = if let Some(typename) = typename {
+                    type_manager.new_concrete(
+                        hir::Type::from_str(&typename.as_str())
+                            .unwrap_or_else(|| panic!("Unknown type `{typename}`")),
+                    )
+                } else {
+                    type_manager.new_type_var()
+                };
+                var_table.vars.push(hir::VarInfo {
+                    name: argname.clone(),
+                    ty: var_type_id,
+                });
+                variables.insert(argname, var_id);
+                arg_var_ids.push(var_id);
+            }
+            let mut body_vars = variables.clone();
+            let mut body_var_table = var_table.clone();
+            let mut body_block = Vec::new();
+            for stmt in body {
+                body_block.push(stmt_analyzer(
+                    stmt,
+                    type_manager,
+                    &mut body_var_table,
+                    &mut body_vars,
+                    0,
+                ));
+            }
+            (
+                hir::Expr::Function {
+                    args: arg_var_ids,
+                    body: hir::Block(body_block),
+                },
+                function_type_id,
+            )
+        }
     }
 }
 
