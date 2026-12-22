@@ -347,10 +347,11 @@ pub fn expr_analyzer(
             (hir::Expr::Variable(var), type_id)
         }
         ast::Expr::BinaryOp { left, op, right } => {
-            let left_id = expr_analyzer(*left, type_manager, variables);
-            let right_id = expr_analyzer(*right, type_manager, variables);
-
-            match op {
+            let left_expr_typed =
+                expr_analyzer(*left, type_manager, &mut var_table.clone(), variables);
+            let right_expr_typed =
+                expr_analyzer(*right, type_manager, &mut var_table.clone(), variables);
+            let result_type_id = match op {
                 // 比較演算子: 左右の型が同じで、結果は Bool
                 ast::BinaryOpKind::Equal
                 | ast::BinaryOpKind::NotEqual
@@ -359,7 +360,7 @@ pub fn expr_analyzer(
                 | ast::BinaryOpKind::GreaterEqual
                 | ast::BinaryOpKind::LessEqual => {
                     type_manager
-                        .unify(left_id, right_id)
+                        .unify(left_expr_typed.1, right_expr_typed.1)
                         .expect("Type mismatch in comparison");
                     type_manager.new_concrete(hir::Type::Bool)
                 }
@@ -367,41 +368,57 @@ pub fn expr_analyzer(
                 ast::BinaryOpKind::LogAnd | ast::BinaryOpKind::LogOr => {
                     let bool_id = type_manager.new_concrete(hir::Type::Bool);
                     type_manager
-                        .unify(left_id, bool_id)
+                        .unify(left_expr_typed.1, bool_id)
                         .expect("Left operand of logical op must be Bool");
                     type_manager
-                        .unify(right_id, bool_id)
+                        .unify(right_expr_typed.1, bool_id)
                         .expect("Right operand of logical op must be Bool");
                     bool_id
                 }
                 // 範囲演算子 (1..10)
                 ast::BinaryOpKind::Range => {
                     type_manager
-                        .unify(left_id, right_id)
+                        .unify(left_expr_typed.1, right_expr_typed.1)
                         .expect("Range operands must have same type");
-                    left_id
+                    left_expr_typed.1
                 }
                 // 算術・ビット演算: 左右の型が同じで、結果もその型
                 _ => {
                     type_manager
-                        .unify(left_id, right_id)
+                        .unify(left_expr_typed.1, right_expr_typed.1)
                         .expect("Arithmetic operands must have same type");
-                    left_id
+                    left_expr_typed.1
                 }
-            }
+            };
+            (
+                hir::Expr::BinaryOp {
+                    left: Box::new(left_expr_typed),
+                    op,
+                    right: Box::new(right_expr_typed),
+                },
+                result_type_id,
+            )
         }
         ast::Expr::UnaryOp { target, op } => {
-            let target_id = expr_analyzer(*target, type_manager, variables);
-            match op {
+            let target_expr_typed =
+                expr_analyzer(*target, type_manager, &mut var_table.clone(), variables);
+            let result_type_id = match op {
                 ast::UnaryOpKind::Not => {
                     let bool_id = type_manager.new_concrete(hir::Type::Bool);
                     type_manager
-                        .unify(target_id, bool_id)
+                        .unify(target_expr_typed.1, bool_id)
                         .expect("Operand of logical NOT must be Bool");
                     bool_id
                 }
-                _ => target_id,
-            }
+                _ => target_expr_typed.1,
+            };
+            (
+                hir::Expr::UnaryOp {
+                    target: Box::new(target_expr_typed),
+                    op,
+                },
+                result_type_id,
+            )
         }
         ast::Expr::Call { calee: _, args } => {
             for arg in args {
