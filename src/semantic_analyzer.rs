@@ -276,41 +276,46 @@ pub fn stmt_analyzer(
 pub fn expr_analyzer(
     expr_val: ast::Expr,
     type_manager: &mut TypeTableDSU,
-    variables: &HashMap<String, usize>,
+    var_table: &mut hir::VarTable,
+    variables: &HashMap<String, hir::VarId>,
 ) -> hir::ExprTyped {
     match expr_val {
         ast::Expr::Char(c) => (
             hir::Expr::Char(c),
-            hir::TypeId(type_manager.new_concrete(hir::Type::Char)),
+            type_manager.new_concrete(hir::Type::Char),
         ),
         ast::Expr::Int(value) => {
             // TODO: 数値リテラルの型推論を実装する
             let value = value.parse::<i64>().unwrap();
             let ty = type_manager.new_concrete(hir::Type::I64);
-            (hir::Expr::I64(value), hir::TypeId(ty))
+            (hir::Expr::I64(value), ty)
         }
 
         ast::Expr::Float(value) => {
             // TODO: 数値リテラルの型推論を実装する
             let value = value.parse::<f64>().unwrap();
             let ty = type_manager.new_concrete(hir::Type::F64);
-            (hir::Expr::F64(value), hir::TypeId(ty))
+            (hir::Expr::F64(value), ty)
         }
         ast::Expr::String(s) => (
             hir::Expr::String(s),
-            hir::TypeId(type_manager.new_concrete(hir::Type::String)),
+            type_manager.new_concrete(hir::Type::String),
         ),
         ast::Expr::True => (
             hir::Expr::Bool(true),
-            hir::TypeId(type_manager.new_concrete(hir::Type::Bool)),
+            type_manager.new_concrete(hir::Type::Bool),
         ),
         ast::Expr::False => (
             hir::Expr::Bool(false),
-            hir::TypeId(type_manager.new_concrete(hir::Type::Bool)),
+            type_manager.new_concrete(hir::Type::Bool),
         ),
-        ast::Expr::Variable(name) => *variables
-            .get(&name)
-            .unwrap_or_else(|| panic!("Variable `{name}` is not defined.")),
+        ast::Expr::Variable(name) => {
+            let var = *variables
+                .get(&name)
+                .unwrap_or_else(|| panic!("Variable `{name}` is not defined."));
+            let type_id = var_table.vars[var.0].ty;
+            (hir::Expr::Variable(var), type_id)
+        }
         ast::Expr::BinaryOp { left, op, right } => {
             let left_id = expr_analyzer(*left, type_manager, variables);
             let right_id = expr_analyzer(*right, type_manager, variables);
