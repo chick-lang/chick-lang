@@ -177,7 +177,9 @@ pub fn stmt_analyzer(
             }
         }
         ast::Stmt::Expr(expr) => {
-            expr_analyzer(expr, type_manager, variables);
+            let (expr_hir, _) =
+                expr_analyzer(expr, type_manager, &mut var_table.clone(), variables);
+            hir::Stmt::Expr(expr_hir)
         }
         ast::Stmt::For { var, iter, body } => {
             let iter_id = expr_analyzer(iter, type_manager, variables);
@@ -286,7 +288,8 @@ pub fn stmt_analyzer(
             }
         }
         ast::Stmt::Return(expr) => {
-            expr_analyzer(expr, type_manager, variables);
+            let expr_typed = expr_analyzer(expr, type_manager, &mut var_table.clone(), variables);
+            hir::Stmt::Return(expr_typed)
         }
         ast::Stmt::While { cond, body } => {
             let cond_id = expr_analyzer(cond, type_manager, variables);
