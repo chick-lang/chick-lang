@@ -89,6 +89,77 @@ impl TypeTableDSU {
     }
 }
 
+fn normalize_expr_typed(expr: &mut hir::ExprTyped, type_ids: &[hir::TypeId]) {
+    expr.1 = type_ids[expr.1.0];
+    normalize_expr(&mut expr.0, type_ids);
+}
+
+fn normalize_expr(expr: &mut hir::Expr, type_ids: &[hir::TypeId]) {
+    match expr {
+        hir::Expr::BinaryOp { left, right, .. } => {
+            normalize_expr_typed(left, type_ids);
+            normalize_expr_typed(right, type_ids);
+        }
+        hir::Expr::UnaryOp { target, .. } => {
+            normalize_expr_typed(target, type_ids);
+        }
+        hir::Expr::Call { args, .. } => {
+            // normalize_expr_typed(calee, type_ids);
+
+            for arg in args {
+                normalize_expr_typed(arg, type_ids);
+            }
+        }
+        hir::Expr::Function { body, .. } => {
+            normalize_block(body, type_ids);
+        }
+        _ => {}
+    }
+}
+
+fn normalize_block(block: &mut hir::Block, type_ids: &[hir::TypeId]) {
+    for stmt in &mut block.0 {
+        normalize_stmt(stmt, type_ids);
+    }
+}
+
+fn normalize_stmt(stmt: &mut hir::Stmt, type_ids: &[hir::TypeId]) {
+    match stmt {
+        hir::Stmt::Assign { value, .. } | hir::Stmt::Return(value) => {
+            normalize_expr_typed(value, type_ids);
+        }
+        hir::Stmt::Expr(expr) => {
+            normalize_expr(expr, type_ids);
+        }
+        hir::Stmt::Let { initiator, .. } => {
+            if let Some(expr) = initiator {
+                normalize_expr(expr, type_ids);
+            }
+        }
+        hir::Stmt::For { iter, body, .. } => {
+            normalize_expr_typed(iter, type_ids);
+            normalize_block(body, type_ids);
+        }
+        hir::Stmt::If {
+            cond,
+            body,
+            else_branch,
+        } => {
+            normalize_expr_typed(cond, type_ids);
+            normalize_block(body, type_ids);
+
+            if let Some(block) = else_branch {
+                normalize_block(block, type_ids);
+            }
+        }
+        hir::Stmt::While { cond, body } => {
+            normalize_expr_typed(cond, type_ids);
+            normalize_block(body, type_ids);
+        }
+        hir::Stmt::Break | hir::Stmt::Continue => {}
+    }
+}
+
 pub fn program_analyzer(program_val: ast::Program) -> hir::Program {
     let mut type_manager = TypeTableDSU::new();
     let mut variables: HashMap<String, hir::VarId> = HashMap::new();
@@ -130,11 +201,13 @@ pub fn program_analyzer(program_val: ast::Program) -> hir::Program {
     for var in &mut var_table.vars {
         var.ty = type_ids[var.ty.0];
     }
+    for stmt in &mut statements {
+        normalize_stmt(stmt, &type_ids);
+    }
 
     hir::Program {
         statements,
         variables: var_table,
-        // TODO: HIR内のTypeIdの正規化はされていないのであとで実装する
         types: type_table,
     }
 }
