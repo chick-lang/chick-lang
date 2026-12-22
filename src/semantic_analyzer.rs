@@ -170,11 +170,13 @@ pub fn stmt_analyzer(
             if loop_depth == 0 {
                 panic!("`break` cannot be used outside of a loop");
             }
+            hir::Stmt::Break
         }
         ast::Stmt::Continue => {
             if loop_depth == 0 {
                 panic!("`continue` cannot be used outside of a loop");
             }
+            hir::Stmt::Continue
         }
         ast::Stmt::Expr(expr) => {
             let (expr_hir, _) =
