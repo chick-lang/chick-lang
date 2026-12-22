@@ -557,9 +557,9 @@ pub fn expr_analyzer(
             )
         }
         ast::Expr::Function { name, args, body } => {
-            let function_id = hir::VarId(var_table.vars.len());
             let function_type_id = type_manager.new_type_var(); // TODO: ちゃんと型推論書く
             if let Some(name) = name {
+                let function_id = hir::VarId(var_table.vars.len());
                 var_table.vars.push(hir::VarInfo {
                     name: name.clone(),
                     ty: function_type_id,
