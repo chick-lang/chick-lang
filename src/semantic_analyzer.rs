@@ -370,7 +370,7 @@ pub fn expr_analyzer(
     expr_val: ast::Expr,
     type_manager: &mut TypeTableDSU,
     var_table: &mut hir::VarTable,
-    variables: &HashMap<String, hir::VarId>,
+    variables: &mut HashMap<String, hir::VarId>,
 ) -> hir::ExprTyped {
     match expr_val {
         ast::Expr::Char(c) => (
