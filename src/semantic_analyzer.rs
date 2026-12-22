@@ -1,6 +1,5 @@
 use crate::{ast, hir};
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 //Union-Find(DSU)
 #[derive(Debug, Clone)]
