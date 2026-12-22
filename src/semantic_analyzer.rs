@@ -320,15 +320,28 @@ pub fn stmt_analyzer(
             hir::Stmt::Return(expr_typed)
         }
         ast::Stmt::While { cond, body } => {
-            let cond_id = expr_analyzer(cond, type_manager, variables);
+            let cond_expr_typed =
+                expr_analyzer(cond, type_manager, &mut var_table.clone(), variables);
             let bool_id = type_manager.new_concrete(hir::Type::Bool);
             type_manager
-                .unify(cond_id, bool_id)
+                .unify(cond_expr_typed.1, bool_id)
                 .expect("Condition of while loop must be of type Bool");
 
             let mut body_vars = variables.clone();
+            let mut body_var_table = var_table.clone();
+            let mut body_block = Vec::new();
             for stmt in body {
-                stmt_analyzer(stmt, type_manager, &mut body_vars, loop_depth + 1);
+                body_block.push(stmt_analyzer(
+                    stmt,
+                    type_manager,
+                    &mut body_var_table,
+                    &mut body_vars,
+                    loop_depth + 1,
+                ));
+            }
+            hir::Stmt::While {
+                cond: cond_expr_typed,
+                body: hir::Block(body_block),
             }
         }
     }
