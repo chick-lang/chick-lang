@@ -569,6 +569,9 @@ pub fn expr_analyzer(
             let mut arg_var_ids = Vec::new();
             let mut body_vars = variables.clone();
             for (argname, typename) in args {
+                if body_vars.contains_key(&argname) {
+                    panic!("Variable `{argname}` is already declared in this scope.");
+                }
                 let var_id = hir::VarId(var_table.vars.len());
                 let var_type_id = if let Some(typename) = typename {
                     type_manager.new_concrete(
