@@ -19,24 +19,25 @@ impl TypeTableDSU {
     }
 
     /// 新しい型変数（Unknown）を1つ発行してそのIDを返す
-    pub fn new_type_var(&mut self) -> usize {
+    pub fn new_type_var(&mut self) -> hir::TypeId {
         let id = self.parent.len();
         self.parent.push(id);
         self.types.push(hir::Type::Unknown(id));
-        id
+        hir::TypeId(id)
     }
 
     /// 既知の具象型（例: hir::Type::I32）を登録してそのIDを返す
-    pub fn new_concrete(&mut self, ty: hir::Type) -> usize {
+    pub fn new_concrete(&mut self, ty: hir::Type) -> hir::TypeId {
         let id = self.parent.len();
         self.parent.push(id);
         self.types.push(ty);
-        id
+        hir::TypeId(id)
     }
 
     /// 代表元（根）を探索する（経路圧縮付き）
-    pub fn find(&mut self, mut x: usize) -> usize {
-        let mut root = x;
+    pub fn find(&mut self, x: hir::TypeId) -> hir::TypeId {
+        let mut root = x.0;
+        let mut x = x.0;
         while root != self.parent[root] {
             root = self.parent[root];
         }
@@ -46,13 +47,13 @@ impl TypeTableDSU {
             self.parent[x] = root;
             x = next;
         }
-        root
+        hir::TypeId(root)
     }
 
     /// 2つの型IDを統合（単一化 / Unify）する
-    pub fn unify(&mut self, a: usize, b: usize) -> Result<(), String> {
-        let root_a = self.find(a);
-        let root_b = self.find(b);
+    pub fn unify(&mut self, a: hir::TypeId, b: hir::TypeId) -> Result<(), String> {
+        let root_a = self.find(a).0;
+        let root_b = self.find(b).0;
         if root_a == root_b {
             return Ok(()); // すでに同じグループ
         }
@@ -82,8 +83,8 @@ impl TypeTableDSU {
     }
 
     /// 最終的に確定した型を取得する
-    pub fn get_type(&mut self, id: usize) -> hir::Type {
-        let root = self.find(id);
+    pub fn get_type(&mut self, id: hir::TypeId) -> hir::Type {
+        let root = self.find(id).0;
         self.types[root].clone()
     }
 }
@@ -112,7 +113,7 @@ pub fn program_analyzer(program_val: ast::Program) -> hir::Program {
     let mut type_ids = Vec::new();
 
     for id in 0..type_manager.parent.len() {
-        let ty = type_manager.get_type(id);
+        let ty = type_manager.get_type(hir::TypeId(id));
 
         let type_id = if let Some(&id) = type_table.ids.get(&ty) {
             id
