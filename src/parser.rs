@@ -511,7 +511,7 @@ mod tests {
                     right: Box::new(Expr::Int(11.to_string())),
                 },
                 body: vec![Stmt::Expr(Expr::Call {
-                    calee: "print".into(),
+                    calee: Box::new(Expr::Variable("print".into())),
                     args: vec![Expr::Variable("i".into())],
                 })],
             }])
@@ -542,7 +542,7 @@ mod tests {
                     right: Box::new(Expr::Int(10.to_string())),
                 },
                 body: vec![Stmt::Expr(Expr::Call {
-                    calee: "print".into(),
+                    calee: Box::new(Expr::Variable("print".into())),
                     args: vec![Expr::Variable("i".into())],
                 })],
                 else_branch: None,
@@ -666,7 +666,7 @@ mod tests {
             Ok(vec![Stmt::While {
                 cond: Expr::True,
                 body: vec![Stmt::Expr(Expr::Call {
-                    calee: "print".into(),
+                    calee: Box::new(Expr::Variable("print".into())),
                     args: vec![Expr::String("\"Hello, World!\"".into())],
                 })],
             }])
@@ -798,7 +798,7 @@ mod tests {
         assert_eq!(
             result,
             Ok(Expr::Call {
-                calee: "add".into(),
+                calee: Box::new(Expr::Variable("add".into())),
                 args: vec![Expr::Variable("a".into()), Expr::Int(10.to_string()),],
             })
         );
