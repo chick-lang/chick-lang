@@ -102,8 +102,8 @@ fn normalize_expr(expr: &mut hir::Expr, type_ids: &[hir::TypeId]) {
         hir::Expr::UnaryOp { target, .. } => {
             normalize_expr_typed(target, type_ids);
         }
-        hir::Expr::Call { args, .. } => {
-            // normalize_expr_typed(calee, type_ids);
+        hir::Expr::Call { args, calee } => {
+            normalize_expr_typed(calee, type_ids);
 
             for arg in args {
                 normalize_expr_typed(arg, type_ids);
@@ -543,13 +543,7 @@ pub fn expr_analyzer(
             }
             (
                 hir::Expr::Call {
-                    // calee: Box::new(expr_analyzer(
-                    //     *calee,
-                    //     type_manager,
-                    //     var_table,
-                    //     variables,
-                    // )),
-                    calee,
+                    calee: Box::new(expr_analyzer(*calee, type_manager, var_table, variables)),
                     args: args_expr_typed,
                 },
                 type_manager.new_type_var(), // TODO: ちゃんと型推論書く

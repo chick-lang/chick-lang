@@ -219,15 +219,6 @@ where
         just(Token::True).to(Expr::True),
         expr.clone()
             .delimited_by(just(Token::StartParenthese), just(Token::FinishParenthese)),
-        ident
-            .then(
-                expr.clone()
-                    .separated_by(just(Token::Comma))
-                    .allow_trailing()
-                    .collect::<Vec<_>>()
-                    .delimited_by(just(Token::StartParenthese), just(Token::FinishParenthese)),
-            )
-            .map(|(calee, args)| Expr::Call { calee, args }),
         ident.map(|name| Expr::Variable(name)),
     ));
     let operators = atom.clone().pratt((
@@ -407,6 +398,18 @@ where
             target: Box::new(t),
             op: UnaryOpKind::AfterDecrement,
         }),
+        postfix(
+            14,
+            expr.clone()
+                .separated_by(just(Token::Comma))
+                .allow_trailing()
+                .collect::<Vec<_>>()
+                .delimited_by(just(Token::StartParenthese), just(Token::FinishParenthese)),
+            |calee, args, _| Expr::Call {
+                calee: Box::new(calee),
+                args,
+            },
+        ),
     ));
     choice((
         operators,
