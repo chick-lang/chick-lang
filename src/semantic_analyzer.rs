@@ -738,12 +738,12 @@ mod tests {
 
     #[test]
     fn test_if_and_while_success() {
-        // if (true) { let x = 10; } while (false) { break; continue; }
+        // if (true) { let x: i32 = 10; } while (false) { break; continue; }
         let program = vec![
             ast::Stmt::If {
                 cond: ast::Expr::True,
                 body: vec![ast::Stmt::Let {
-                    variable: ("x".into(), None),
+                    variable: ("x".into(), Some("i32".into())),
                     initiator: Some(ast::Expr::Int("10".into())),
                 }],
                 else_branch: None,
@@ -756,7 +756,7 @@ mod tests {
 
         let result = program_analyzer(program);
 
-        let i64_id = *result.types.ids.get(&hir::Type::I64).unwrap();
+        let i32_id = *result.types.ids.get(&hir::Type::I32).unwrap();
         let bool_id = *result.types.ids.get(&hir::Type::Bool).unwrap();
 
         // If
@@ -780,7 +780,7 @@ mod tests {
             panic!("Expected Let statement");
         };
 
-        assert_eq!(initiator, &Some(hir::Expr::I64(10)));
+        assert_eq!(initiator, &Some(hir::Expr::I32(10)));
 
         // While
         let hir::Stmt::While { cond, body } = &result.statements[1] else {
@@ -796,7 +796,7 @@ mod tests {
         // Variable table
         assert_eq!(result.variables.vars.len(), 1);
         assert_eq!(result.variables.vars[0].name, "x");
-        assert_eq!(result.variables.vars[0].ty, i64_id);
+        assert_eq!(result.variables.vars[0].ty, i32_id);
     }
 
     #[test]
