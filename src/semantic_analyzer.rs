@@ -88,72 +88,122 @@ impl TypeTableDSU {
     }
 }
 
-fn normalize_expr_typed(expr: &mut hir::ExprTyped, type_ids: &[hir::TypeId]) {
-    expr.1 = type_ids[expr.1.0];
-    normalize_expr(&mut expr.0, type_ids);
+struct NormalizeContext<'a> {
+    type_ids: &'a [hir::TypeId],
+    types: &'a hir::TypeTable,
+    variables: &'a hir::VarTable,
 }
 
-fn normalize_expr(expr: &mut hir::Expr, type_ids: &[hir::TypeId]) {
+fn normalize_expr_typed(expr: &mut hir::ExprTyped, ctx: &NormalizeContext) {
+    expr.1 = ctx.type_ids[expr.1.0];
+
+    let ty = &ctx.types.types[expr.1.0];
+
+    match &expr.0 {
+        hir::Expr::UnknownInt(_) | hir::Expr::UnknownFloat(_) => {
+            finalize_number_type(&mut expr.0, ty);
+        }
+        _ => normalize_expr(&mut expr.0, ctx),
+    }
+}
+
+fn normalize_expr(expr: &mut hir::Expr, ctx: &NormalizeContext) {
     match expr {
         hir::Expr::BinaryOp { left, right, .. } => {
-            normalize_expr_typed(left, type_ids);
-            normalize_expr_typed(right, type_ids);
+            normalize_expr_typed(left, ctx);
+            normalize_expr_typed(right, ctx);
         }
         hir::Expr::UnaryOp { target, .. } => {
-            normalize_expr_typed(target, type_ids);
+            normalize_expr_typed(target, ctx);
         }
         hir::Expr::Call { args, .. } => {
             // normalize_expr_typed(calee, type_ids);
 
             for arg in args {
-                normalize_expr_typed(arg, type_ids);
+                normalize_expr_typed(arg, ctx);
             }
         }
         hir::Expr::Function { body, .. } => {
-            normalize_block(body, type_ids);
+            normalize_block(body, ctx);
         }
         _ => {}
     }
 }
 
-fn normalize_block(block: &mut hir::Block, type_ids: &[hir::TypeId]) {
+fn finalize_number_type(expr: &mut hir::Expr, ty: &hir::Type) {
+    let v = match expr {
+        hir::Expr::UnknownInt(v) | hir::Expr::UnknownFloat(v) => v,
+        _ => return,
+    };
+
+    let new_expr = match ty {
+        hir::Type::I8 => hir::Expr::I8(v.parse().unwrap()),
+        hir::Type::I16 => hir::Expr::I16(v.parse().unwrap()),
+        hir::Type::I32 => hir::Expr::I32(v.parse().unwrap()),
+        hir::Type::I64 => hir::Expr::I64(v.parse().unwrap()),
+        hir::Type::I128 => hir::Expr::I128(v.parse().unwrap()),
+        hir::Type::U8 => hir::Expr::U8(v.parse().unwrap()),
+        hir::Type::U16 => hir::Expr::U16(v.parse().unwrap()),
+        hir::Type::U32 => hir::Expr::U32(v.parse().unwrap()),
+        hir::Type::U64 => hir::Expr::U64(v.parse().unwrap()),
+        hir::Type::U128 => hir::Expr::U128(v.parse().unwrap()),
+        hir::Type::F32 => hir::Expr::F32(v.parse().unwrap()),
+        hir::Type::F64 => hir::Expr::F64(v.parse().unwrap()),
+        _ => panic!("value must be a number, got {:?}", ty),
+    };
+
+    *expr = new_expr;
+}
+
+fn normalize_block(block: &mut hir::Block, ctx: &NormalizeContext) {
     for stmt in &mut block.0 {
-        normalize_stmt(stmt, type_ids);
+        normalize_stmt(stmt, ctx);
     }
 }
 
-fn normalize_stmt(stmt: &mut hir::Stmt, type_ids: &[hir::TypeId]) {
+fn normalize_stmt(stmt: &mut hir::Stmt, ctx: &NormalizeContext) {
     match stmt {
         hir::Stmt::Assign { value, .. } | hir::Stmt::Return(value) => {
-            normalize_expr_typed(value, type_ids);
+            normalize_expr_typed(value, ctx);
         }
         hir::Stmt::Expr(expr) => {
-            normalize_expr(expr, type_ids);
+            normalize_expr(expr, ctx);
         }
-        hir::Stmt::Let { initiator, .. } => {
+        hir::Stmt::Let {
+            variable,
+            initiator,
+        } => {
             if let Some(expr) = initiator {
-                normalize_expr(expr, type_ids);
+                let var = &ctx.variables.vars[variable.0];
+                let ty = &ctx.types.types[var.ty.0];
+
+                match expr {
+                    hir::Expr::UnknownInt(_) | hir::Expr::UnknownFloat(_) => {
+                        finalize_number_type(expr, ty);
+                    }
+                    _ => normalize_expr(expr, ctx),
+                }
             }
         }
         hir::Stmt::For { iter, body, .. } => {
-            normalize_expr_typed(iter, type_ids);
-            normalize_block(body, type_ids);
+            normalize_expr_typed(iter, ctx);
+            normalize_block(body, ctx);
         }
         hir::Stmt::If {
             cond,
             body,
             else_branch,
         } => {
-            normalize_expr_typed(cond, type_ids);
-            normalize_block(body, type_ids);
+            normalize_expr_typed(cond, ctx);
+            normalize_block(body, ctx);
 
             if let Some(block) = else_branch {
-                normalize_block(block, type_ids);
+                normalize_block(block, ctx);
             }
         }
         hir::Stmt::While { cond, body } => {
-            normalize_expr_typed(cond, type_ids);
-            normalize_block(body, type_ids);
+            normalize_expr_typed(cond, ctx);
+            normalize_block(body, ctx);
         }
         hir::Stmt::Break | hir::Stmt::Continue => {}
     }
@@ -200,8 +250,13 @@ pub fn program_analyzer(program_val: ast::Program) -> hir::Program {
     for var in &mut var_table.vars {
         var.ty = type_ids[var.ty.0];
     }
+    let ctx = NormalizeContext {
+        type_ids: &type_ids,
+        types: &type_table,
+        variables: &var_table,
+    };
     for stmt in &mut statements {
-        normalize_stmt(stmt, &type_ids);
+        normalize_stmt(stmt, &ctx);
     }
 
     hir::Program {
@@ -434,17 +489,13 @@ pub fn expr_analyzer(
             type_manager.new_concrete(hir::Type::Char),
         ),
         ast::Expr::Int(value) => {
-            // TODO: 数値リテラルの型推論を実装する
-            let value = value.parse::<i64>().unwrap();
-            let ty = type_manager.new_concrete(hir::Type::I64);
-            (hir::Expr::I64(value), ty)
+            let ty = type_manager.new_type_var();
+            (hir::Expr::UnknownInt(value), ty)
         }
 
         ast::Expr::Float(value) => {
-            // TODO: 数値リテラルの型推論を実装する
-            let value = value.parse::<f64>().unwrap();
-            let ty = type_manager.new_concrete(hir::Type::F64);
-            (hir::Expr::F64(value), ty)
+            let ty = type_manager.new_type_var();
+            (hir::Expr::UnknownFloat(value), ty)
         }
         ast::Expr::String(s) => (
             hir::Expr::String(s),

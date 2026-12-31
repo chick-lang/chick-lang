@@ -79,6 +79,8 @@ pub enum Expr {
     U32(u32),
     U64(u64),
     U128(u128),
+    UnknownFloat(String),
+    UnknownInt(String),
     ShortChar(u8),
     String(String),
     UnaryOp {
