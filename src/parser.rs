@@ -219,15 +219,6 @@ where
         just(Token::True).to(Expr::True),
         expr.clone()
             .delimited_by(just(Token::StartParenthese), just(Token::FinishParenthese)),
-        ident
-            .then(
-                expr.clone()
-                    .separated_by(just(Token::Comma))
-                    .allow_trailing()
-                    .collect::<Vec<_>>()
-                    .delimited_by(just(Token::StartParenthese), just(Token::FinishParenthese)),
-            )
-            .map(|(calee, args)| Expr::Call { calee, args }),
         ident.map(|name| Expr::Variable(name)),
     ));
     let operators = atom.clone().pratt((
@@ -407,6 +398,18 @@ where
             target: Box::new(t),
             op: UnaryOpKind::AfterDecrement,
         }),
+        postfix(
+            14,
+            expr.clone()
+                .separated_by(just(Token::Comma))
+                .allow_trailing()
+                .collect::<Vec<_>>()
+                .delimited_by(just(Token::StartParenthese), just(Token::FinishParenthese)),
+            |calee, args, _| Expr::Call {
+                calee: Box::new(calee),
+                args,
+            },
+        ),
     ));
     choice((
         operators,
@@ -511,7 +514,7 @@ mod tests {
                     right: Box::new(Expr::Int(11.to_string())),
                 },
                 body: vec![Stmt::Expr(Expr::Call {
-                    calee: "print".into(),
+                    calee: Box::new(Expr::Variable("print".into())),
                     args: vec![Expr::Variable("i".into())],
                 })],
             }])
@@ -542,7 +545,7 @@ mod tests {
                     right: Box::new(Expr::Int(10.to_string())),
                 },
                 body: vec![Stmt::Expr(Expr::Call {
-                    calee: "print".into(),
+                    calee: Box::new(Expr::Variable("print".into())),
                     args: vec![Expr::Variable("i".into())],
                 })],
                 else_branch: None,
@@ -666,7 +669,7 @@ mod tests {
             Ok(vec![Stmt::While {
                 cond: Expr::True,
                 body: vec![Stmt::Expr(Expr::Call {
-                    calee: "print".into(),
+                    calee: Box::new(Expr::Variable("print".into())),
                     args: vec![Expr::String("\"Hello, World!\"".into())],
                 })],
             }])
@@ -798,7 +801,7 @@ mod tests {
         assert_eq!(
             result,
             Ok(Expr::Call {
-                calee: "add".into(),
+                calee: Box::new(Expr::Variable("add".into())),
                 args: vec![Expr::Variable("a".into()), Expr::Int(10.to_string()),],
             })
         );

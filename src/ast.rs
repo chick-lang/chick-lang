@@ -77,7 +77,7 @@ pub enum Expr {
         right: Box<Expr>,
     },
     Call {
-        calee: Identifier,
+        calee: Box<Expr>,
         args: Vec<Expr>,
     },
     Char(char),

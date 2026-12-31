@@ -59,7 +59,7 @@ pub enum Expr {
     },
     Bool(bool),
     Call {
-        calee: Identifier,
+        calee: Box<ExprTyped>,
         args: Vec<ExprTyped>,
     },
     Char(char),
