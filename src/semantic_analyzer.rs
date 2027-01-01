@@ -8,21 +8,44 @@ pub struct TypeTableDSU {
     parent: Vec<usize>,
     // 各ノードの現在の型情報
     types: Vec<hir::Type>,
+    // 型制約
+    constraints: Vec<TypeConstraint>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TypeConstraint {
+    Any,
+    Integer,
+    Float,
 }
 impl TypeTableDSU {
     pub fn new() -> Self {
         Self {
             parent: Vec::new(),
             types: Vec::new(),
+            constraints: Vec::new(),
         }
     }
 
-    /// 新しい型変数（Unknown）を1つ発行してそのIDを返す
     pub fn new_type_var(&mut self) -> hir::TypeId {
+        self.new_type_var_with_constraint(TypeConstraint::Any)
+    }
+
+    fn new_type_var_with_constraint(&mut self, constraint: TypeConstraint) -> hir::TypeId {
         let id = self.parent.len();
+
         self.parent.push(id);
         self.types.push(hir::Type::Unknown(id));
+        self.constraints.push(constraint);
+
         hir::TypeId(id)
+    }
+
+    pub fn new_int_var(&mut self) -> hir::TypeId {
+        self.new_type_var_with_constraint(TypeConstraint::Integer)
+    }
+
+    pub fn new_float_var(&mut self) -> hir::TypeId {
+        self.new_type_var_with_constraint(TypeConstraint::Float)
     }
 
     /// 既知の具象型（例: hir::Type::I32）を登録してそのIDを返す
@@ -30,6 +53,7 @@ impl TypeTableDSU {
         let id = self.parent.len();
         self.parent.push(id);
         self.types.push(ty);
+        self.constraints.push(TypeConstraint::Any);
         hir::TypeId(id)
     }
 
@@ -53,31 +77,65 @@ impl TypeTableDSU {
     pub fn unify(&mut self, a: hir::TypeId, b: hir::TypeId) -> Result<(), String> {
         let root_a = self.find(a).0;
         let root_b = self.find(b).0;
+
         if root_a == root_b {
-            return Ok(()); // すでに同じグループ
+            return Ok(());
         }
 
         let type_a = self.types[root_a].clone();
         let type_b = self.types[root_b].clone();
 
-        match (type_a, type_b) {
-            // 片方が Unknown なら、もう片方の型に合流させる
-            (hir::Type::Unknown(_), concrete) => {
-                self.parent[root_a] = root_b;
-                self.types[root_b] = concrete;
+        let constraint_a = self.constraints[root_a];
+        let constraint_b = self.constraints[root_b];
+
+        let constraint = match (constraint_a, constraint_b) {
+            (TypeConstraint::Any, c) | (c, TypeConstraint::Any) => c,
+            (a, b) if a == b => a,
+            _ => return Err("Type mismatch: incompatible numeric types".into()),
+        };
+
+        let concrete = match (&type_a, &type_b) {
+            (hir::Type::Unknown(_), hir::Type::Unknown(_)) => None,
+            (hir::Type::Unknown(_), ty) | (ty, hir::Type::Unknown(_)) => Some(ty.clone()),
+            (a, b) if a == b => Some(a.clone()),
+            (a, b) => {
+                return Err(format!("Type mismatch: cannot match {a:?} with {b:?}"));
             }
-            (concrete, hir::Type::Unknown(_)) => {
-                self.parent[root_b] = root_a;
-                self.types[root_a] = concrete;
-            }
-            // 両方とも具象型の場合：一致していればOK、違えば型不一致エラー
-            (t1, t2) if t1 == t2 => {
-                self.parent[root_b] = root_a;
-            }
-            (t1, t2) => {
-                return Err(format!("Type mismatch: cannot match {t1:?} with {t2:?}"));
+        };
+
+        if let Some(ref ty) = concrete {
+            let valid = match constraint {
+                TypeConstraint::Any => true,
+                TypeConstraint::Integer => matches!(
+                    ty,
+                    hir::Type::I8
+                        | hir::Type::I16
+                        | hir::Type::I32
+                        | hir::Type::I64
+                        | hir::Type::I128
+                        | hir::Type::U8
+                        | hir::Type::U16
+                        | hir::Type::U32
+                        | hir::Type::U64
+                        | hir::Type::U128
+                ),
+                TypeConstraint::Float => {
+                    matches!(ty, hir::Type::F32 | hir::Type::F64)
+                }
+            };
+
+            if !valid {
+                return Err(format!("Type mismatch: {ty:?} violates {constraint:?}"));
             }
         }
+
+        self.parent[root_b] = root_a;
+        self.constraints[root_a] = constraint;
+
+        if let Some(ty) = concrete {
+            self.types[root_a] = ty;
+        }
+
         Ok(())
     }
 
@@ -88,72 +146,122 @@ impl TypeTableDSU {
     }
 }
 
-fn normalize_expr_typed(expr: &mut hir::ExprTyped, type_ids: &[hir::TypeId]) {
-    expr.1 = type_ids[expr.1.0];
-    normalize_expr(&mut expr.0, type_ids);
+struct NormalizeContext<'a> {
+    type_ids: &'a [hir::TypeId],
+    types: &'a hir::TypeTable,
+    variables: &'a hir::VarTable,
 }
 
-fn normalize_expr(expr: &mut hir::Expr, type_ids: &[hir::TypeId]) {
+fn normalize_expr_typed(expr: &mut hir::ExprTyped, ctx: &NormalizeContext) {
+    expr.1 = ctx.type_ids[expr.1.0];
+
+    let ty = &ctx.types.types[expr.1.0];
+
+    match &expr.0 {
+        hir::Expr::UnknownInt(_) | hir::Expr::UnknownFloat(_) => {
+            finalize_number_type(&mut expr.0, ty);
+        }
+        _ => normalize_expr(&mut expr.0, ctx),
+    }
+}
+
+fn normalize_expr(expr: &mut hir::Expr, ctx: &NormalizeContext) {
     match expr {
         hir::Expr::BinaryOp { left, right, .. } => {
-            normalize_expr_typed(left, type_ids);
-            normalize_expr_typed(right, type_ids);
+            normalize_expr_typed(left, ctx);
+            normalize_expr_typed(right, ctx);
         }
         hir::Expr::UnaryOp { target, .. } => {
-            normalize_expr_typed(target, type_ids);
+            normalize_expr_typed(target, ctx);
         }
         hir::Expr::Call { args, calee } => {
             normalize_expr_typed(calee, type_ids);
 
             for arg in args {
-                normalize_expr_typed(arg, type_ids);
+                normalize_expr_typed(arg, ctx);
             }
         }
         hir::Expr::Function { body, .. } => {
-            normalize_block(body, type_ids);
+            normalize_block(body, ctx);
         }
         _ => {}
     }
 }
 
-fn normalize_block(block: &mut hir::Block, type_ids: &[hir::TypeId]) {
+fn finalize_number_type(expr: &mut hir::Expr, ty: &hir::Type) {
+    let v = match expr {
+        hir::Expr::UnknownInt(v) | hir::Expr::UnknownFloat(v) => v,
+        _ => return,
+    };
+
+    let new_expr = match ty {
+        hir::Type::I8 => hir::Expr::I8(v.parse().unwrap()),
+        hir::Type::I16 => hir::Expr::I16(v.parse().unwrap()),
+        hir::Type::I32 => hir::Expr::I32(v.parse().unwrap()),
+        hir::Type::I64 => hir::Expr::I64(v.parse().unwrap()),
+        hir::Type::I128 => hir::Expr::I128(v.parse().unwrap()),
+        hir::Type::U8 => hir::Expr::U8(v.parse().unwrap()),
+        hir::Type::U16 => hir::Expr::U16(v.parse().unwrap()),
+        hir::Type::U32 => hir::Expr::U32(v.parse().unwrap()),
+        hir::Type::U64 => hir::Expr::U64(v.parse().unwrap()),
+        hir::Type::U128 => hir::Expr::U128(v.parse().unwrap()),
+        hir::Type::F32 => hir::Expr::F32(v.parse().unwrap()),
+        hir::Type::F64 => hir::Expr::F64(v.parse().unwrap()),
+        _ => panic!("value must be a number, got {:?}", ty),
+    };
+
+    *expr = new_expr;
+}
+
+fn normalize_block(block: &mut hir::Block, ctx: &NormalizeContext) {
     for stmt in &mut block.0 {
-        normalize_stmt(stmt, type_ids);
+        normalize_stmt(stmt, ctx);
     }
 }
 
-fn normalize_stmt(stmt: &mut hir::Stmt, type_ids: &[hir::TypeId]) {
+fn normalize_stmt(stmt: &mut hir::Stmt, ctx: &NormalizeContext) {
     match stmt {
         hir::Stmt::Assign { value, .. } | hir::Stmt::Return(value) => {
-            normalize_expr_typed(value, type_ids);
+            normalize_expr_typed(value, ctx);
         }
         hir::Stmt::Expr(expr) => {
-            normalize_expr(expr, type_ids);
+            normalize_expr(expr, ctx);
         }
-        hir::Stmt::Let { initiator, .. } => {
+        hir::Stmt::Let {
+            variable,
+            initiator,
+        } => {
             if let Some(expr) = initiator {
-                normalize_expr(expr, type_ids);
+                let var = &ctx.variables.vars[variable.0];
+                let ty = &ctx.types.types[var.ty.0];
+
+                match expr {
+                    hir::Expr::UnknownInt(_) | hir::Expr::UnknownFloat(_) => {
+                        finalize_number_type(expr, ty);
+                    }
+                    _ => normalize_expr(expr, ctx),
+                }
             }
         }
         hir::Stmt::For { iter, body, .. } => {
-            normalize_expr_typed(iter, type_ids);
-            normalize_block(body, type_ids);
+            normalize_expr_typed(iter, ctx);
+            normalize_block(body, ctx);
         }
         hir::Stmt::If {
             cond,
             body,
             else_branch,
         } => {
-            normalize_expr_typed(cond, type_ids);
-            normalize_block(body, type_ids);
+            normalize_expr_typed(cond, ctx);
+            normalize_block(body, ctx);
 
             if let Some(block) = else_branch {
-                normalize_block(block, type_ids);
+                normalize_block(block, ctx);
             }
         }
         hir::Stmt::While { cond, body } => {
-            normalize_expr_typed(cond, type_ids);
-            normalize_block(body, type_ids);
+            normalize_expr_typed(cond, ctx);
+            normalize_block(body, ctx);
         }
         hir::Stmt::Break | hir::Stmt::Continue => {}
     }
@@ -173,6 +281,21 @@ pub fn program_analyzer(program_val: ast::Program) -> hir::Program {
             &mut variables,
             0,
         ));
+    }
+
+    // ここから後処理
+    for id in 0..type_manager.parent.len() {
+        let root = type_manager.find(hir::TypeId(id)).0;
+
+        if !matches!(type_manager.types[root], hir::Type::Unknown(_)) {
+            continue;
+        }
+
+        type_manager.types[root] = match type_manager.constraints[root] {
+            TypeConstraint::Integer => hir::Type::I64,
+            TypeConstraint::Float => hir::Type::F64,
+            TypeConstraint::Any => continue,
+        };
     }
 
     let mut type_table = hir::TypeTable {
@@ -200,8 +323,13 @@ pub fn program_analyzer(program_val: ast::Program) -> hir::Program {
     for var in &mut var_table.vars {
         var.ty = type_ids[var.ty.0];
     }
+    let ctx = NormalizeContext {
+        type_ids: &type_ids,
+        types: &type_table,
+        variables: &var_table,
+    };
     for stmt in &mut statements {
-        normalize_stmt(stmt, &type_ids);
+        normalize_stmt(stmt, &ctx);
     }
 
     hir::Program {
@@ -434,17 +562,13 @@ pub fn expr_analyzer(
             type_manager.new_concrete(hir::Type::Char),
         ),
         ast::Expr::Int(value) => {
-            // TODO: 数値リテラルの型推論を実装する
-            let value = value.parse::<i64>().unwrap();
-            let ty = type_manager.new_concrete(hir::Type::I64);
-            (hir::Expr::I64(value), ty)
+            let ty = type_manager.new_int_var();
+            (hir::Expr::UnknownInt(value), ty)
         }
 
         ast::Expr::Float(value) => {
-            // TODO: 数値リテラルの型推論を実装する
-            let value = value.parse::<f64>().unwrap();
-            let ty = type_manager.new_concrete(hir::Type::F64);
-            (hir::Expr::F64(value), ty)
+            let ty = type_manager.new_float_var();
+            (hir::Expr::UnknownFloat(value), ty)
         }
         ast::Expr::String(s) => (
             hir::Expr::String(s),
@@ -732,12 +856,12 @@ mod tests {
 
     #[test]
     fn test_if_and_while_success() {
-        // if (true) { let x = 10; } while (false) { break; continue; }
+        // if (true) { let x: i32 = 10; } while (false) { break; continue; }
         let program = vec![
             ast::Stmt::If {
                 cond: ast::Expr::True,
                 body: vec![ast::Stmt::Let {
-                    variable: ("x".into(), None),
+                    variable: ("x".into(), Some("i32".into())),
                     initiator: Some(ast::Expr::Int("10".into())),
                 }],
                 else_branch: None,
@@ -750,7 +874,7 @@ mod tests {
 
         let result = program_analyzer(program);
 
-        let i64_id = *result.types.ids.get(&hir::Type::I64).unwrap();
+        let i32_id = *result.types.ids.get(&hir::Type::I32).unwrap();
         let bool_id = *result.types.ids.get(&hir::Type::Bool).unwrap();
 
         // If
@@ -774,7 +898,7 @@ mod tests {
             panic!("Expected Let statement");
         };
 
-        assert_eq!(initiator, &Some(hir::Expr::I64(10)));
+        assert_eq!(initiator, &Some(hir::Expr::I32(10)));
 
         // While
         let hir::Stmt::While { cond, body } = &result.statements[1] else {
@@ -790,7 +914,7 @@ mod tests {
         // Variable table
         assert_eq!(result.variables.vars.len(), 1);
         assert_eq!(result.variables.vars[0].name, "x");
-        assert_eq!(result.variables.vars[0].ty, i64_id);
+        assert_eq!(result.variables.vars[0].ty, i32_id);
     }
 
     #[test]
